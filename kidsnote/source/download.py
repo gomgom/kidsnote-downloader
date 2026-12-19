@@ -102,19 +102,23 @@ class Downloader:
             progress("받기", 0, total, stats)
         with ThreadPoolExecutor(max_workers=self.concurrency) as pool:
             futures = [pool.submit(self._download_one, url, dest, cancel) for url, dest in jobs]
-            for fut in as_completed(futures):
-                try:
-                    fut.result()
-                    stats.new += 1
-                except Cancelled:
-                    for f in futures:
-                        f.cancel()
-                    raise
-                except Exception:  # noqa: BLE001 - 한 장 실패는 기록하고 계속
-                    stats.failed += 1
-                done += 1
-                if progress:
-                    progress("받기", done, total, stats)
+            try:
+                for fut in as_completed(futures):
+                    try:
+                        fut.result()
+                        stats.new += 1
+                    except Cancelled:
+                        raise
+                    except Exception:  # noqa: BLE001 - 한 장 실패는 기록하고 계속
+                        stats.failed += 1
+                    done += 1
+                    if progress:
+                        progress("받기", done, total, stats)   # 멈추기를 누르면 여기서도 멈춤 신호가 남
+            except BaseException:
+                # 멈출 때는 아직 시작 안 한 사진을 모두 빼서, 남은 사진을 다 돌고 나서야 멈추지 않게
+                for f in futures:
+                    f.cancel()
+                raise
         return stats
 
     def _download_one(self, url: str, dest: Path, cancel: Optional[threading.Event]) -> None:

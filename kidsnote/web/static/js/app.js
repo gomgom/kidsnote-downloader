@@ -92,20 +92,47 @@ function drawDock() {
   const now = Date.now() / 1000;
   const show = app.jobs.filter((j) => j.state === "running" || j.state === "queued" ||
     (j.finished && now - j.finished < 6 && !shownDone.has(j.id)));
-  const known = new Set([...dock.children].map((c) => c.dataset.id));
-  dock.innerHTML = show.map((j) => {
-    const unit = j.kind === "models" ? `${bytes(j.done)} / ${bytes(j.total)}` : j.total ? `${j.done.toLocaleString()} / ${j.total.toLocaleString()}` : "";
-    const status = j.state === "queued" ? "기다리는 중" : j.state === "done" ? "끝났어요" :
-      j.state === "failed" ? "문제가 생겼어요" : j.state === "cancelled" ? "멈췄어요" : j.stage;
-    return html`<div class="job ${known.has(String(j.id)) ? "" : "new"}" data-id="${j.id}"><div class="row between"><b>${j.title}</b>
-      ${raw(j.state === "running" || j.state === "queued" ? `<button class="quiet small" data-cancel="${j.id}" style="min-height:36px">멈추기</button>` : "")}</div>
-      ${raw(j.state === "running" ? bar(j.done, j.total) : "")}
-      <div class="row between small muted"><span>${status}</span><span class="num">${unit}</span></div>
-      ${raw(j.eta ? `<div class="small muted">${esc(eta(j.eta))}</div>` : "")}
-      ${raw(j.error ? `<div class="small" style="color:var(--danger)">${esc(j.error)}</div>` : "")}</div>`;
-  }).join("");
-  dock.querySelectorAll("[data-cancel]").forEach((b) => b.addEventListener("click", () => post(`/api/jobs/${b.dataset.cancel}/cancel`)));
+  // 작업마다 칸을 한 번만 만들고 글자·막대만 바꾼다.
+  // 받는 중에는 1초에 여러 번 다시 그리는데, 칸을 통째로 새로 만들면 '멈추기'를 누르는 사이
+  // 단추가 바뀌어 눌림이 사라졌다(눌러도 안 멈춤).
+  const keep = new Set(show.map((j) => String(j.id)));
+  [...dock.children].forEach((c) => { if (!keep.has(c.dataset.id)) c.remove(); });
+  show.forEach((j, n) => {
+    let el = dock.querySelector(`.job[data-id="${j.id}"]`);
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "job new";
+      el.dataset.id = j.id;
+      el.innerHTML = html`<div class="row between"><b>${j.title}</b>
+        <button class="quiet small" data-cancel="${j.id}" style="min-height:36px">멈추기</button></div>
+        <div data-bar></div>
+        <div class="row between small muted"><span data-status></span><span class="num" data-unit></span></div>
+        <div class="small muted" data-eta></div>
+        <div class="small" data-error style="color:var(--danger)"></div>`;
+      $("[data-cancel]", el).addEventListener("click", async (e) => {
+        const b = e.currentTarget;
+        stopping.add(j.id);
+        b.disabled = true;
+        b.textContent = "멈추는 중…";
+        if (!(await safe(post(`/api/jobs/${j.id}/cancel`)))) { stopping.delete(j.id); b.disabled = false; b.textContent = "멈추기"; }
+      });
+    }
+    if (dock.children[n] !== el) dock.insertBefore(el, dock.children[n] || null);
+    const live = j.state === "running" || j.state === "queued";
+    const btn = $("[data-cancel]", el);
+    btn.style.display = live ? "" : "none";   // hidden 속성은 button 의 display 규칙에 덮여 안 먹음
+    if (live && stopping.has(j.id)) { btn.disabled = true; btn.textContent = "멈추는 중…"; }
+    $("[data-bar]", el).innerHTML = j.state === "running" ? bar(j.done, j.total) : "";
+    $("[data-status]", el).textContent = j.state === "queued" ? "기다리는 중" : j.state === "done" ? "끝났어요" :
+      j.state === "failed" ? "문제가 생겼어요" : j.state === "cancelled" ? "멈췄어요" :
+      stopping.has(j.id) ? "멈추는 중이에요" : j.stage;
+    $("[data-unit]", el).textContent = j.kind === "models" ? `${bytes(j.done)} / ${bytes(j.total)}` :
+      j.total ? `${j.done.toLocaleString()} / ${j.total.toLocaleString()}` : "";
+    $("[data-eta]", el).textContent = j.eta && live && !stopping.has(j.id) ? eta(j.eta) : "";
+    $("[data-error]", el).textContent = j.error || "";
+  });
 }
+const stopping = new Set();   // '멈추기'를 누른 작업 (실제로 멈출 때까지 표시)
 
 let lastStates = new Map();
 listen(async (jobs) => {

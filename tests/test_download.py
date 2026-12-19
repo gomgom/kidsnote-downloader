@@ -89,3 +89,28 @@ def test_cancel(tmp_path):
     ev.set()
     with pytest.raises(Cancelled):
         Downloader(FakeSession()).download_feed([item("2026-12-01", 1)], tmp_path, cancel=ev)
+
+
+def test_stop_from_progress_does_not_fetch_the_rest(tmp_path):
+    """받는 중에 '멈추기'를 누르면(진행 알림에서 멈춤 신호) 남은 사진을 더 받지 않는다."""
+    import time
+
+    class Slow(FakeSession):
+        def get(self, url, stream=True, timeout=30):
+            time.sleep(0.02)
+            return super().get(url, stream, timeout)
+
+    class Stop(Exception):
+        pass
+
+    cancel = threading.Event()
+
+    def progress(stage, done, total, s):
+        if stage == "받기" and done >= 3:
+            cancel.set()
+            raise Stop()           # 실제 작업(jobs.report)처럼 진행 알림에서 멈춤
+
+    s = Slow()
+    with pytest.raises(Stop):
+        Downloader(s, concurrency=2).download_feed([item("2026-12-01", 200)], tmp_path, progress=progress, cancel=cancel)
+    assert len(s.calls) < 20       # 200장을 다 돌지 않음
