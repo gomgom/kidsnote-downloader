@@ -1,0 +1,45 @@
+name: 시험과 배포
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.4"
+      - name: 시험 (모델·사진 없이)
+        run: |
+          uv sync --frozen
+          uv run pytest -q
+      - name: 시작.bat 은 ASCII 여야 함
+        shell: pwsh
+        run: |
+          $b = [IO.File]::ReadAllBytes("시작.bat")
+          if ($b | Where-Object { $_ -gt 127 }) { throw "시작.bat 에 ASCII 가 아닌 글자가 있어요" }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: zip 만들기
+        run: |
+          git archive --format=zip --prefix=kidsnote-downloader/ -o "kidsnote-downloader-${GITHUB_REF_NAME}.zip" HEAD
+          unzip -l "kidsnote-downloader-${GITHUB_REF_NAME}.zip" | tail -3
+      - name: Release 올리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "kidsnote-downloader-${GITHUB_REF_NAME}.zip" --title "$GITHUB_REF_NAME" --generate-notes

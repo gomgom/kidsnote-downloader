@@ -1,0 +1,12 @@
+*.bat text eol=crlf
+*.txt text eol=crlf
+*.woff2 binary
+*.jpg binary
+
+# 배포 zip 에서 뺄 것 (사용자에게 필요 없음)
+tests/ export-ignore
+docs/ export-ignore
+.github/ export-ignore
+scripts/make_start_bat.py export-ignore
+.gitattributes export-ignore
+.gitignore export-ignore

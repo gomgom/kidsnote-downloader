@@ -1,0 +1,32 @@
+[project]
+name = "kidsnote-downloader"
+version = "0.2.0"
+description = "키즈노트 알림장·앨범을 내려받고, 우리 아이가 나온 사진만 골라 주는 비공식 도구"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+  "requests>=2.31",
+  "numpy>=1.26",
+  "opencv-python-headless>=4.9",
+  # Windows 는 DirectML(대부분의 GPU, 없으면 CPU), 그 밖은 CPU 판
+  "onnxruntime-directml>=1.20; sys_platform == 'win32'",
+  "onnxruntime>=1.20; sys_platform != 'win32'",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["kidsnote"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.uv]
+# 앱 폴더에서 바로 python -m kidsnote 로 실행 (설치·빌드 단계 없음)
+package = false
