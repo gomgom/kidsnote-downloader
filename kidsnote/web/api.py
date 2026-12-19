@@ -14,7 +14,7 @@ from ..face import models
 from ..library import ChildData, Library
 from ..secret import clear_session, load_session, save_session
 from ..settings import CONSENT_VERSION, ChildProfile, Settings, data_dir, safe_name
-from .jobs import Job, Jobs
+from .jobs import Job, JobError, Jobs
 
 if TYPE_CHECKING:
     from .server import App
@@ -355,6 +355,22 @@ class Api:
         cid = cd.prof.kidsnote_id
 
         def run(job: Job) -> dict:
+            from ..source.client import AuthError, KidsNoteError
+
+            try:
+                return fetch(job)
+            except AuthError:
+                # 키즈노트가 세션을 끝냄(오래됐거나 다른 곳에서 다시 로그인 등) → 저장한 세션도 지우고 다시 로그인하게
+                if self._client is client:
+                    self._client = None
+                    self._kids_cache = None
+                    clear_session()
+                raise JobError("키즈노트 로그인이 풀렸어요. 다시 로그인한 뒤 받아 주세요. 받은 사진은 그대로 있어요.", "login") from None
+            except KidsNoteError as e:
+                _log_err("사진 받기", e)
+                raise JobError("키즈노트에 연결하지 못했어요. 인터넷 연결을 확인하고 잠시 뒤 다시 받아 주세요.") from None
+
+        def fetch(job: Job) -> dict:
             from ..source.download import Downloader
 
             if self.demo:

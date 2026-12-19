@@ -19,6 +19,14 @@ class Stop(Exception):
     pass
 
 
+class JobError(Exception):
+    """화면에 그대로 보여 줄 오류. action 이 있으면 화면이 그 일을 이어서 한다(예: 'login')."""
+
+    def __init__(self, message: str, action: str = ""):
+        super().__init__(message)
+        self.action = action
+
+
 @dataclass
 class Job:
     id: int
@@ -32,6 +40,7 @@ class Job:
     eta: Optional[float] = None
     result: dict = field(default_factory=dict)
     error: str = ""
+    action: str = ""              # 실패 뒤 화면이 할 일 (login)
     created: float = field(default_factory=time.time)
     finished: Optional[float] = None
     cancel: threading.Event = field(default_factory=threading.Event, repr=False)
@@ -39,7 +48,7 @@ class Job:
 
     def as_dict(self) -> dict:
         return {k: getattr(self, k) for k in ("id", "kind", "title", "child", "state", "stage", "done",
-                                              "total", "eta", "result", "error", "created", "finished")}
+                                              "total", "eta", "result", "error", "action", "created", "finished")}
 
 
 class Jobs:
@@ -123,6 +132,10 @@ class Jobs:
                 job.state = "cancelled" if job.cancel.is_set() else "done"
             except (Stop, InterruptedError):
                 job.state = "cancelled"
+            except JobError as exc:
+                job.state = "failed"
+                job.error = str(exc)
+                job.action = exc.action
             except Exception as exc:  # noqa: BLE001 - 화면에 그대로 보여 줌
                 job.state = "failed"
                 job.error = str(exc) or exc.__class__.__name__

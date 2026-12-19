@@ -80,3 +80,36 @@ def test_static_and_traversal(app):
 def test_security_headers(app):
     r, _ = req(app, "GET", "/api/state")
     assert "default-src 'self'" in (r.getheader("Content-Security-Policy") or "")
+
+
+def test_expired_login_during_download_asks_to_log_in_again(app, data_home):
+    """받는 중 키즈노트가 401을 주면: 쉬운 말 + 로그인 화면으로, 저장한 세션도 지움."""
+    import time
+
+    from kidsnote.secret import load_session, save_session
+    from kidsnote.settings import ChildProfile
+    from kidsnote.source.client import AuthError
+
+    class Expired:
+        session = None
+
+        def iter_reports(self, cid):
+            raise AuthError("인증 실패(401). 세션이 만료됐거나 권한이 없습니다.")
+            yield
+
+        iter_albums = iter_reports
+
+    api = app.api
+    save_session("old-session", "")
+    api._client = Expired()
+    root = data_home / "children" / "1_자람"
+    api.settings.upsert_child(ChildProfile(key="1", name="자람", root=str(root), kidsnote_id=1))
+    job = api.start_download(api.child("1"), {"new_only": True})["job"]
+    for _ in range(50):
+        j = api.jobs.get(job["id"])
+        if j.state in ("done", "failed", "cancelled"):
+            break
+        time.sleep(0.05)
+    assert j.state == "failed" and j.action == "login"
+    assert "다시 로그인" in j.error and "401" not in j.error
+    assert api._client is None and load_session() is None

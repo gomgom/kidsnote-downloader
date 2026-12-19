@@ -149,6 +149,7 @@ listen(async (jobs) => {
     for (const j of finished) {
       if (j.state === "done") toast(`${j.title}, 끝났어요`);
       else if (j.state === "failed") toast(`${j.title}: ${j.error}`, true);
+      if (j.state === "failed" && j.action === "login") app.go("#/login");
       setTimeout(() => { shownDone.add(j.id); drawDock(); }, 6000);
     }
   }
