@@ -6,11 +6,13 @@
 
 **키즈노트 알림장·앨범을 내 컴퓨터로 받고, 우리 아이가 나온 사진만 골라 모아 주는 Windows 프로그램**
 
-[![최신 버전](https://img.shields.io/github/v/release/gomgom/kidsnote-downloader?label=%EC%B5%9C%EC%8B%A0%20%EB%B2%84%EC%A0%84&color=B5603C)](https://github.com/gomgom/kidsnote-downloader/releases/latest)
-[![시험](https://img.shields.io/github/actions/workflow/status/gomgom/kidsnote-downloader/ci.yml?branch=main&label=%EC%8B%9C%ED%97%98)](https://github.com/gomgom/kidsnote-downloader/actions/workflows/ci.yml)
-[![Windows 10·11](https://img.shields.io/badge/Windows-10%20%C2%B7%2011-5E9A7A)](#설치와-실행)
-[![사진은 내 컴퓨터 안에서만](https://img.shields.io/badge/%EC%82%AC%EC%A7%84%EC%9D%80-%EB%82%B4%20%EC%BB%B4%ED%93%A8%ED%84%B0%20%EC%95%88%EC%97%90%EC%84%9C%EB%A7%8C-E8956B)](#개인정보)
-[![라이선스](https://img.shields.io/github/license/gomgom/kidsnote-downloader?label=%EB%9D%BC%EC%9D%B4%EC%84%A0%EC%8A%A4&color=7A6B62)](LICENSE)
+[![license](https://img.shields.io/github/license/gomgom/kidsnote-downloader)](LICENSE)
+[![release](https://img.shields.io/github/v/release/gomgom/kidsnote-downloader)](https://github.com/gomgom/kidsnote-downloader/releases/latest)
+[![downloads](https://img.shields.io/github/downloads/gomgom/kidsnote-downloader/total)](https://github.com/gomgom/kidsnote-downloader/releases)
+[![tests](https://img.shields.io/github/actions/workflow/status/gomgom/kidsnote-downloader/ci.yml?branch=main&label=tests)](https://github.com/gomgom/kidsnote-downloader/actions/workflows/ci.yml)
+[![code size](https://img.shields.io/github/languages/code-size/gomgom/kidsnote-downloader)](https://github.com/gomgom/kidsnote-downloader)
+[![issues](https://img.shields.io/github/issues/gomgom/kidsnote-downloader)](https://github.com/gomgom/kidsnote-downloader/issues)
+[![platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4)](#설치와-실행)
 
 [**내려받기**](https://github.com/gomgom/kidsnote-downloader/releases/latest) · [설치와 실행](#설치와-실행) · [개인정보](#개인정보) · [자주 묻는 질문](#자주-묻는-질문)
 
