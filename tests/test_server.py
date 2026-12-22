@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import sys
 import threading
 
 import pytest
@@ -100,7 +101,7 @@ def test_expired_login_during_download_asks_to_log_in_again(app, data_home):
         iter_albums = iter_reports
 
     api = app.api
-    save_session("old-session", "")
+    save_session([{"name": "session_id", "value": "old"}], "")
     api._client = Expired()
     root = data_home / "children" / "1_자람"
     api.settings.upsert_child(ChildProfile(key="1", name="자람", root=str(root), kidsnote_id=1))
@@ -113,3 +114,33 @@ def test_expired_login_during_download_asks_to_log_in_again(app, data_home):
     assert j.state == "failed" and j.action == "login"
     assert "다시 로그인" in j.error and "401" not in j.error
     assert api._client is None and load_session() is None
+
+
+def test_saved_login_sends_the_same_cookies_after_restart(data_home):
+    """session_id 말고도 로그인 때 받은 쿠키를 모두 되살려야 다시 켰을 때 로그인이 이어짐."""
+    import requests
+
+    from kidsnote.source.client import BASE_URL, ME_PATH, KidsNoteClient
+    from kidsnote.web.api import Api
+
+    def sent(client):
+        r = client.session.prepare_request(requests.Request("GET", BASE_URL + ME_PATH))
+        return sorted((r.headers.get("Cookie") or "").split("; "))
+
+    c = KidsNoteClient()
+    c.set_session_id("sid-1", username="jaram")
+    c.session.cookies.set("other", "from-login", domain="www.kidsnote.com", path="/api", secure=True)
+    Api(None)._logged_in(c, "jaram", [], remember=True)
+    again = Api(None)._client
+    assert len(sent(c)) == 3 and sent(again) == sent(c)
+    if sys.platform == "win32":     # 파일에는 암호화해서
+        assert b"from-login" not in (data_home / "session.bin").read_bytes()
+
+
+def test_old_session_file_asks_to_log_in_again(data_home):
+    """0.2.2 까지의 저장 파일(session_id 만)은 로그인된 것처럼 보이면 안 됨."""
+    from kidsnote import secret
+    from kidsnote.web.api import Api
+
+    (data_home / "session.bin").write_bytes(secret._protect(b'{"session_id": "x", "username": ""}'))
+    assert Api(None).state()["logged_in"] is False

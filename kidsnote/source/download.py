@@ -16,11 +16,14 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, Iterable, Iterator, Optional
 from urllib.parse import urlparse
 
 import requests
+
+from .dates import item_when, stamp
 
 DATE_FIELDS = ("date_written", "created", "modified", "date", "uploaded")
 IMAGE_FIELDS = ("attached_images", "images", "attached_image")
@@ -71,6 +74,7 @@ class Downloader:
         stats = DownloadStats()
         out_dir.mkdir(parents=True, exist_ok=True)
         jobs: list[tuple[str, Path]] = []
+        when_of: dict[Path, datetime] = {}
         streak = 0
         for item in items:
             if cancel is not None and cancel.is_set():
@@ -84,8 +88,15 @@ class Downloader:
             videos = [(u, day_dir / _filename_for(u)) for u in _iter_media_urls(item, VIDEO_FIELDS)]
             stats.images += len(images)
             stats.videos += len(videos)
+            # 촬영일이 없는 사진은 이 글의 날짜·시간으로 채움. 같은 글 사진끼리는 1초씩 띄워 순서를 지킴
+            base = item_when(item, date, DATE_FIELDS)
+            for k, (_, d) in enumerate(images + videos):
+                when_of[d] = base + timedelta(seconds=k)
             todo = [(u, d) for u, d in images + videos if not _have(d)]
             stats.skipped += len(images) + len(videos) - len(todo)
+            for _, d in images + videos:
+                if _have(d):
+                    stamp(d, when_of[d])
             day_dir.mkdir(parents=True, exist_ok=True)
             _save_text(item, day_dir, date)
             jobs += todo
@@ -101,7 +112,7 @@ class Downloader:
         if progress:
             progress("받기", 0, total, stats)
         with ThreadPoolExecutor(max_workers=self.concurrency) as pool:
-            futures = [pool.submit(self._download_one, url, dest, cancel) for url, dest in jobs]
+            futures = [pool.submit(self._download_one, url, dest, cancel, when_of.get(dest)) for url, dest in jobs]
             try:
                 for fut in as_completed(futures):
                     try:
@@ -121,7 +132,8 @@ class Downloader:
                 raise
         return stats
 
-    def _download_one(self, url: str, dest: Path, cancel: Optional[threading.Event]) -> None:
+    def _download_one(self, url: str, dest: Path, cancel: Optional[threading.Event],
+                      when: Optional[datetime] = None) -> None:
         if cancel is not None and cancel.is_set():
             raise Cancelled()
         tmp = dest.with_suffix(dest.suffix + ".part")
@@ -136,6 +148,8 @@ class Downloader:
                     if chunk:
                         fh.write(chunk)
         os.replace(tmp, dest)
+        if when is not None:
+            stamp(dest, when)
 
 
 # ---------- 도움 함수 ----------

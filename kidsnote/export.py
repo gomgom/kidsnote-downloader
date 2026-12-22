@@ -38,6 +38,13 @@ def _place(src: Path, dst: Path) -> str:
         return "copy"
 
 
+def _up_to_date(dst: Path, src: Path) -> bool:
+    try:
+        return dst.exists() and (os.path.samefile(dst, src) or dst.stat().st_size == src.stat().st_size)
+    except OSError:
+        return False
+
+
 def export(settings: Settings, cd: ChildData, *, include_reports: bool = True,
            include_uncertain: bool = True,
            progress: Optional[Callable[[int, int], None]] = None,
@@ -73,10 +80,11 @@ def export(settings: Settings, cd: ChildData, *, include_reports: bool = True,
         (out / sub).mkdir(exist_ok=True)
 
     added = linked = copied = 0
-    todo = [(k, v) for k, v in want.items() if not (out / k).exists()]
+    todo = [(k, v) for k, v in want.items() if not _up_to_date(out / k, v)]
     for n, (rel, src) in enumerate(todo, 1):
         if cancel is not None and cancel.is_set():
             break
+        (out / rel).unlink(missing_ok=True)   # 복사본이 원본과 달라졌으면(촬영일 채움 등) 새로 놓음
         how = _place(src, out / rel)
         added += 1
         linked += how == "link"

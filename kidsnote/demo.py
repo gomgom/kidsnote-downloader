@@ -169,6 +169,12 @@ class DemoClient:
     def login(self, username: str, password: str) -> None:
         time.sleep(0.6)
 
+    def cookies(self) -> list[dict]:
+        return [{"name": "session_id", "value": self.session_id}]
+
+    def restore_cookies(self, cookies: list[dict]) -> None:
+        pass
+
     def set_session_id(self, session_id: str, username: Optional[str] = None) -> None:
         pass
 

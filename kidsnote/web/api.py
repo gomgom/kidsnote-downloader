@@ -42,9 +42,11 @@ class Api:
         self._kids_cache: Optional[list] = None
         self.demo = bool(os.environ.get("KIDSNOTE_DEMO"))
         sess = load_session()
-        if sess and sess.get("session_id"):
+        # 0.2.2 까지는 session_id 만 저장해 다시 켜면 로그인이 풀려 있었음 → 그런 파일은 쓰지 않고 다시 로그인하게
+        self._remember = bool(sess and sess.get("cookies"))
+        if self._remember:
             self._client = self._new_client()
-            self._client.set_session_id(sess["session_id"], username=sess.get("username") or None)
+            self._client.restore_cookies(sess["cookies"])
 
     # ---------- 공통 ----------
 
@@ -270,8 +272,9 @@ class Api:
         with self._client_lock:
             self._client = c
             self._kids_cache = [{"id": k.id, "name": k.name} for k in kids]
-        if remember and c.session_id:
-            save_session(c.session_id, user)
+        self._remember = bool(remember and c.session_id)
+        if self._remember:
+            save_session(c.cookies(), user)
         else:
             clear_session()
         self.settings.kidsnote_user = user
@@ -358,7 +361,10 @@ class Api:
             from ..source.client import AuthError, KidsNoteError
 
             try:
-                return fetch(job)
+                result = fetch(job)
+                if self._remember and self._client is client:   # 받는 동안 바뀐 쿠키까지 저장
+                    save_session(client.cookies(), self.settings.kidsnote_user)
+                return result
             except AuthError:
                 # 키즈노트가 세션을 끝냄(오래됐거나 다른 곳에서 다시 로그인 등) → 저장한 세션도 지우고 다시 로그인하게
                 if self._client is client:

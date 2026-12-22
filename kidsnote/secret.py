@@ -1,6 +1,6 @@
 """키즈노트 로그인 유지 정보 저장.
 
-비밀번호는 저장하지 않습니다. 로그인하면 받는 세션 값만 저장하고, Windows 에서는
+비밀번호는 저장하지 않습니다. 로그인하면 받는 세션 쿠키만 저장하고, Windows 에서는
 DPAPI(현재 Windows 사용자만 풀 수 있는 암호화)로 감쌉니다. 다른 OS 에서는
 파일 권한을 사용자 전용으로 둡니다.
 """
@@ -60,10 +60,10 @@ else:  # pragma: no cover - Windows 밖에서는 권한만
         return data
 
 
-def save_session(session_id: str, username: str = "") -> None:
+def save_session(cookies: list[dict], username: str = "") -> None:
     p = _path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    raw = json.dumps({"session_id": session_id, "username": username}).encode("utf-8")
+    raw = json.dumps({"cookies": cookies, "username": username}).encode("utf-8")
     p.write_bytes(_protect(raw))
     if sys.platform != "win32":  # pragma: no cover
         os.chmod(p, 0o600)

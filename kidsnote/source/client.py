@@ -21,10 +21,14 @@ from dataclasses import dataclass, field
 from typing import Iterator, Optional
 
 import requests
+from requests.cookies import create_cookie
 
 BASE_URL = "https://www.kidsnote.com"
 SESSION_COOKIE_DOMAIN = ".kidsnote.com"
 USER_COOKIE_DOMAIN = "www.kidsnote.com"
+
+# 저장했다가 되살릴 쿠키 항목
+COOKIE_KEYS = ("name", "value", "domain", "path", "secure", "expires")
 
 # 관측된 엔드포인트
 LOGIN_PATH = "/api/web/login"
@@ -84,7 +88,16 @@ class KidsNoteClient:
 
     @property
     def session_id(self) -> Optional[str]:
-        return self.session.cookies.get("session_id")
+        return next((c.value for c in self.session.cookies if c.name == "session_id"), None)
+
+    def cookies(self) -> list[dict]:
+        """로그인을 이어 쓰는 데 필요한 쿠키 전부. session_id 하나만으로는 다음 실행 때 401 이 남."""
+        return [{k: getattr(c, k) for k in COOKIE_KEYS} for c in self.session.cookies]
+
+    def restore_cookies(self, cookies: list[dict]) -> None:
+        for c in cookies:
+            self.session.cookies.set_cookie(create_cookie(**{k: c[k] for k in COOKIE_KEYS if k in c}))
+        self._authed = self.session_id is not None
 
     def login(self, username: str, password: str) -> None:
         """아이디/비밀번호 자동 로그인.

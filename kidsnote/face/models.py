@@ -129,7 +129,15 @@ def _session(path: Path, prov: list[str]):
 
     so = onnxruntime.SessionOptions()
     so.log_severity_level = 3
-    return onnxruntime.InferenceSession(str(path), sess_options=so, providers=prov)
+    # 그래픽카드 메모리가 모자라면 여는 데 실패함 → 다음 그래픽카드(내장 등) → CPU 순으로 넘어감.
+    # onnxruntime 의 자동 대체는 끔: 한글 Windows 에선 깨진 오류를 찍고 바로 CPU 로 가 버림
+    tries = [[(prov[0], {"device_id": i}), *prov[1:]] for i in range(2)] if prov[0] == "DmlExecutionProvider" else []
+    for t in tries:
+        try:
+            return onnxruntime.InferenceSession(str(path), sess_options=so, providers=t, enable_fallback=0)
+        except Exception:  # noqa: BLE001 - 메모리 부족·없는 장치 등 종류가 제각각(문구 디코드 오류 포함)
+            continue
+    return onnxruntime.InferenceSession(str(path), sess_options=so, providers=prov[-1:] if tries else prov)
 
 
 # ---------- 얼굴 찾기 (SCRFD) ----------
