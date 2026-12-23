@@ -50,6 +50,7 @@ class ChildProfile:
     ref_dir: Optional[str] = None  # (선택) 기준 얼굴 사진 폴더 — 옛 방식에서 옮겨 온 경우
     # 화면에서 부르는 방식: 'given'(성 떼고 '자람이') / 'full'(성까지 '김자람')
     call_style: str = "given"
+    last_download: str = ""        # 마지막으로 끝까지 받은 때 (ISO)
 
     @property
     def path(self) -> Path:
@@ -75,6 +76,7 @@ class Settings:
     low: float = -0.03
     min_face: float = 24
     export_dir: str = ""
+    new_folder: bool = False     # '새 사진 받기'에서 새로 받은 사진을 따로 저장 (마지막 선택을 기억)
     kidsnote_user: str = ""      # 화면에 보여 줄 로그인 아이디 (비밀번호 아님)
 
     # ----- 저장 -----

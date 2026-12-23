@@ -322,7 +322,12 @@ def already_running() -> Optional[str]:
 def open_folder(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
     if sys.platform == "win32":
+        from .window import explorer_windows, raise_explorer
+
+        before = explorer_windows()
         os.startfile(str(path))  # noqa: S606 - 로컬 폴더 열기
+        # 화면을 꽉 채운 앱 창 뒤에 열려 안 열린 것처럼 보이던 문제 → 앞으로 가져옴
+        threading.Thread(target=raise_explorer, args=(path, before), daemon=True, name="raise-folder").start()
     elif sys.platform == "darwin":
         subprocess.Popen(["open", str(path)])
     else:

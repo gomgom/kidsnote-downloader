@@ -6,6 +6,7 @@ import os
 import re
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
@@ -40,6 +41,7 @@ class Api:
         self._client = None
         self._client_lock = threading.Lock()
         self._kids_cache: Optional[list] = None
+        self._new_dir: dict[str, Path] = {}     # 아이마다 마지막으로 따로 저장한 새 사진 폴더
         self.demo = bool(os.environ.get("KIDSNOTE_DEMO"))
         sess = load_session()
         # 0.2.2 까지는 session_id 만 저장해 다시 켜면 로그인이 풀려 있었음 → 그런 파일은 쓰지 않고 다시 로그인하게
@@ -178,6 +180,8 @@ class Api:
                 self.settings.save()
                 return self.state()
             if what == "remove":
+                if self.jobs.busy(key):
+                    raise ApiError("진행 중인 작업이 끝난 뒤에 삭제해 주세요")
                 self.settings.children = [c for c in self.settings.children if c.key != key]
                 self.settings.save()
                 return self.state()
@@ -212,6 +216,7 @@ class Api:
             "kidsnote_user": st.kidsnote_user,
             "children": kids,
             "settings": {"high": st.high, "low": st.low, "export_dir": str(st.export_root()),
+                         "new_folder": st.new_folder,
                          "data_dir": str(data_dir())},
             "jobs": self.jobs.snapshot(),
         }
@@ -224,6 +229,7 @@ class Api:
         out["indexed"] = len(cd.idx.files)
         out["unindexed"] = cd.unindexed() if not self.jobs.busy(cd.prof.key) else 0
         out["report_seed"] = cd.prof.report_seed
+        out["last_download"] = cd.last_download()
         return out
 
     def seed(self, cd: ChildData) -> dict:
@@ -356,6 +362,11 @@ class Api:
         kinds = [k for k in ("reports", "albums") if b.get(k, True)]
         new_only = bool(b.get("new_only", True))
         cid = cd.prof.kidsnote_id
+        separate = bool(b.get("separate", False))
+        if "separate" in b and separate != self.settings.new_folder:
+            self.settings.new_folder = separate
+            self.settings.save()
+        started = datetime.now()
 
         def run(job: Job) -> dict:
             from ..source.client import AuthError, KidsNoteError
@@ -376,31 +387,56 @@ class Api:
                 _log_err("사진 받기", e)
                 raise JobError("키즈노트에 연결하지 못했어요. 인터넷 연결을 확인하고 잠시 뒤 다시 받아 주세요.") from None
 
+        def finish(job: Job, stats: dict) -> dict:
+            cd.prof.last_download = datetime.now().isoformat(timespec="seconds")
+            self.settings.save()
+            stats["index"] = self._index(job, cd)
+            if separate:
+                from ..export import export_new
+
+                r = export_new(self.settings, cd, cd.new_photos(), started)
+                cd.set_new_photos([])
+                if r["dir"]:
+                    self._new_dir[cd.prof.key] = Path(r["dir"])
+                stats["new_folder"] = r
+            return stats
+
+        def remember_new(files: list[Path]) -> None:
+            """끝까지 못 가고 멈춰도 다음 '새 사진 받기'에서 이어서 따로 저장하게 적어 둠."""
+            if separate and files:
+                cd.set_new_photos(cd.new_photos() + [p.relative_to(cd.root).as_posix() for p in files])
+
         def fetch(job: Job) -> dict:
             from ..source.download import Downloader
 
             if self.demo:
                 from ..demo import fake_download
 
-                stats = fake_download(lambda st, d, t: self.jobs.report(job, st, d, t), job.cancel, cid, cd.root, kinds)
-                stats["index"] = self._index(job, cd)
-                return stats
+                got: list[Path] = []
+                try:
+                    stats = fake_download(lambda st, d, t: self.jobs.report(job, st, d, t), job.cancel, cid, cd.root,
+                                          kinds, got)
+                finally:
+                    remember_new(got)
+                return finish(job, stats)
             stats = {}
             dl = Downloader(client.session)
-            for kind in kinds:
-                label = "알림장" if kind == "reports" else "앨범"
-                items = client.iter_reports(cid) if kind == "reports" else client.iter_albums(cid)
+            try:
+                for kind in kinds:
+                    label = "알림장" if kind == "reports" else "앨범"
+                    items = client.iter_reports(cid) if kind == "reports" else client.iter_albums(cid)
 
-                def prog(stage, done, total, s, label=label):
-                    if stage == "목록":
-                        self.jobs.report(job, f"{label} 목록 확인하는 중 · {s.items}개", 0, 0)
-                    else:
-                        self.jobs.report(job, f"{label} 받는 중", done, total)
+                    def prog(stage, done, total, s, label=label):
+                        if stage == "목록":
+                            self.jobs.report(job, f"{label} 목록 확인하는 중 · {s.items}개", 0, 0)
+                        else:
+                            self.jobs.report(job, f"{label} 받는 중", done, total)
 
-                s = dl.download_feed(items, cd.root / kind, new_only=new_only, progress=prog, cancel=job.cancel)
-                stats[kind] = s.as_dict()
-            stats["index"] = self._index(job, cd)
-            return stats
+                    s = dl.download_feed(items, cd.root / kind, new_only=new_only, progress=prog, cancel=job.cancel)
+                    stats[kind] = s.as_dict()
+            finally:
+                remember_new(dl.new_files)
+            return finish(job, stats)
 
         return {"job": self.jobs.submit("download", f"{cd.prof.call_name} 사진 받기", run, child=cd.prof.key).as_dict()}
 
@@ -447,7 +483,7 @@ class Api:
             high = float(b.get("high", st.high))
             low = float(b.get("low", st.low))
             if not (-0.5 <= low <= high <= 0.5):
-                raise ApiError("고르는 기준이 올바르지 않아요")
+                raise ApiError("분류 기준이 올바르지 않아요")
             st.high, st.low = round(high, 3), round(low, 3)
         if "export_dir" in b:
             d = str(b["export_dir"]).strip().strip('"')
@@ -464,6 +500,13 @@ class Api:
         what = b.get("what")
         if what == "export":
             open_folder(target_dir(self.settings, self.child(str(b.get("key")))))
+        elif what == "export_root":
+            open_folder(self.settings.export_root())
+        elif what == "new":
+            d = self._new_dir.get(str(b.get("key")))
+            if d is None:
+                raise ApiError("열 수 없는 폴더예요")
+            open_folder(d)
         elif what == "child":
             open_folder(self.child(str(b.get("key"))).root)
         elif what == "data":

@@ -182,7 +182,8 @@ class DemoClient:
         return [_Kid(i, n) for i, n in DEMO_KIDS]
 
 
-def fake_download(report, cancel, kid_id: int, root: Path, kinds: list[str]) -> dict:
+def fake_download(report, cancel, kid_id: int, root: Path, kinds: list[str],
+                  got: Optional[list] = None) -> dict:
     src = demo_dir(str(root.parent.parent)) / "_source" / str(kid_id)
     stats = {}
     for kind in kinds:
@@ -197,6 +198,8 @@ def fake_download(report, cancel, kid_id: int, root: Path, kinds: list[str]) -> 
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(f, dst)
                 new += 1
+                if got is not None:
+                    got.append(dst)
                 time.sleep(0.01)
             report(f"{label} 받는 중", n, len(files))
         stats[kind] = {"items": len(files), "images": len(files), "videos": 0, "new": new, "skipped": len(files) - new,

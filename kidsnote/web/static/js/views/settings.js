@@ -1,4 +1,4 @@
-// 설정 — 아이, 저장 위치, 고르는 기준, 로그인, 데이터
+// 설정 — 아이, 저장 위치, 분류 기준, 로그인, 데이터
 import { get, post, safe } from "../api.js";
 import { $, $$, callName, confirmBox, esc, fmt, html, icon, josa, raw, toast } from "../ui.js";
 
@@ -22,13 +22,13 @@ export async function render(el, { app }) {
           <div class="row" style="gap:4px">
             <button class="quiet" data-act="rename" data-key="${k.key}">이름 바꾸기</button>
             <button class="quiet" data-act="open" data-key="${k.key}">${raw(icon("folder", 18))} 폴더 열기</button>
-            <button class="quiet" data-act="forget" data-key="${k.key}">확인 기록 지우기</button>
-            <button class="quiet" data-act="remove" data-key="${k.key}">목록에서 빼기</button>
+            <button class="quiet" data-act="forget" data-key="${k.key}">사진 분류 기준 초기화</button>
+            <button class="quiet" data-act="remove" data-key="${k.key}">아이 삭제</button>
           </div></div>`).join("") || `<p class="muted">등록된 아이가 아직 없어요.</p>`}
       </div>
 
       <div class="card stack">
-        <h2>고르는 기준</h2>
+        <h2>분류 기준 (사진 고르는 기준)</h2>
         <p class="small muted">왼쪽으로 옮기면 '우리 아이' 사진을 더 넉넉하게 찾지만 다른 아이가 섞일 수 있어요.
           오른쪽으로 옮기면 확실한 사진만 골라요. 이 기준은 모든 아이에게 함께 적용되고, 보통은 그대로 두셔도 괜찮아요.</p>
         <label class="field">'우리 아이'로 고를 점수 <span class="num muted" id="hv"></span>
@@ -36,7 +36,6 @@ export async function render(el, { app }) {
         <label class="field">'안 나옴'으로 분류할 점수 <span class="num muted" id="lv"></span>
           <input type="range" class="slider" id="low" min="-0.15" max="0.1" step="0.005" value="${st.low}"></label>
         <p class="small" id="pv"></p>
-        <p class="small muted" id="sug"></p>
         <div class="row"><button id="save-th">이 기준으로 저장</button><button class="quiet" id="reset-th">처음 기준으로</button></div>
       </div>
 
@@ -44,7 +43,8 @@ export async function render(el, { app }) {
         <h2>저장 위치</h2>
         <label class="field">'폴더로 저장'을 누르면 여기에 아이 이름 폴더를 만들어요
           <input type="text" id="exdir" value="${esc(st.export_dir)}" spellcheck="false"></label>
-        <div><button class="soft" id="save-ex">저장 위치 바꾸기</button></div>
+        <div class="row"><button class="soft" id="save-ex">저장 위치 바꾸기</button>
+          <button class="ghost" id="open-ex">${icon("folder")} 저장 위치 열기</button></div>
       </div>
 
       <div class="card stack">
@@ -55,7 +55,7 @@ export async function render(el, { app }) {
 
       <div class="card stack">
         <h2>데이터</h2>
-        <p class="small muted">받은 사진과 확인 기록, 얼굴 정보는 모두 이 폴더에 들어 있어요: ${esc(st.data_dir)}</p>
+        <p class="small muted">받은 사진과 직접 확인한 답, 얼굴 정보는 모두 이 폴더에 들어 있어요: ${esc(st.data_dir)}</p>
         <div class="row"><button class="ghost" id="open-data">${icon("folder")} 데이터 폴더 열기</button></div>
         <p class="small muted">다른 아이 얼굴 정보도 함께 저장되어 있으니, 이 폴더는 다른 사람과 나누지 마세요.</p>
       </div>
@@ -91,12 +91,15 @@ export async function render(el, { app }) {
       if (r) { app.state = r; render(el, { app }); }
     }
     if (b.dataset.act === "forget") {
-      if (!(await confirmBox(`${callName(k)} 사진의 확인 기록과 얼굴 정보를 지울까요?`, "받은 사진은 그대로 두고, 직접 확인한 내용과 얼굴 찾기 결과만 지워요. 한 번 지우면 되돌릴 수 없어요.", "지우기", true))) return;
+      if (!(await confirmBox(`${callName(k)} 사진 분류 기준을 초기화할까요?`, "직접 확인한 답을 모두 지우고 얼굴을 새로 찾아요. 엉뚱한 사진이 많이 골라졌을 때만 쓰세요. 받은 사진은 그대로 있지만, 지운 답은 되돌릴 수 없어요.", "답 지우고 초기화", true))) return;
       const r = await safe(post(`/api/child/${encodeURIComponent(k.key)}/forget`));
-      if (r) { app.state = r; toast("기록을 지웠어요"); render(el, { app }); }
+      if (!r) return;
+      app.state = r;
+      if (await safe(post(`/api/child/${encodeURIComponent(k.key)}/index`))) toast("얼굴을 처음부터 다시 찾고 있어요");
+      app.go(`#/child/${encodeURIComponent(k.key)}`);
     }
     if (b.dataset.act === "remove") {
-      if (!(await confirmBox(`${josa(callName(k), "을", "를")} 목록에서 뺄까요?`, "폴더와 사진은 지워지지 않아요. 원하면 나중에 다시 추가할 수 있어요.", "빼기"))) return;
+      if (!(await confirmBox(`${josa(callName(k), "을", "를")} 삭제할까요?`, `이 프로그램에서만 빠지고, 받은 사진과 확인한 답은 컴퓨터에 남아 있어요. 다시 추가하면 이어서 쓸 수 있어요. 사진까지 지우려면 삭제한 뒤 이 폴더를 직접 지워 주세요: ${k.root}`, "아이 삭제", true))) return;
       const r = await safe(post(`/api/child/${encodeURIComponent(k.key)}/remove`));
       if (r) { app.state = r; render(el, { app }); }
     }
@@ -120,15 +123,6 @@ export async function render(el, { app }) {
   };
   high.oninput = low.oninput = preview;
   preview();
-  if (key) {
-    safe(get(`/api/child/${encodeURIComponent(key)}/accuracy`)).then((d) => {
-      const sg = d?.accuracy?.suggest;
-      if (sg) {
-        $("#sug", el).innerHTML = html`직접 확인한 사진(우리 아이 ${fmt(sg.answered_pos)}장, 다른 사진 ${fmt(sg.answered_neg)}장)을 바탕으로 보면 ${sg.high} / ${sg.low} 기준을 추천해요. <button class="quiet small" id="use-sug" style="min-height:32px">추천 기준 적용</button>`;
-        $("#use-sug", el).onclick = () => { high.value = sg.high; low.value = sg.low; preview(); };
-      }
-    });
-  }
   $("#save-th", el).onclick = async () => {
     const r = await safe(post("/api/settings", { high: +high.value, low: +low.value }));
     if (r) { app.state = r; toast("기준을 저장했어요"); }
@@ -143,6 +137,7 @@ export async function render(el, { app }) {
     await app.refresh();
     render(el, { app });
   });
+  $("#open-ex", el).onclick = () => safe(post("/api/open", { what: "export_root" }));
   $("#open-data", el).onclick = () => safe(post("/api/open", { what: "data" }));
 }
 

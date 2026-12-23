@@ -15,6 +15,16 @@ function monthName(m) {
   return `${y}년 ${Number(mm)}월`;
 }
 
+const two = (n) => String(n).padStart(2, "0");
+// 2026-12-23T14:30:05 → 2026년 12월 23일 오후 2:30
+function whenText(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return iso;
+  const h = d.getHours();
+  return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 ${h < 12 ? "오전" : "오후"} ${h % 12 || 12}:${two(d.getMinutes())}`;
+}
+const stampName = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}-${two(d.getMinutes())}`;
+
 export async function render(el, { app, key }) {
   const kid = app.child(key);
   let tab = sessionStorage.getItem("kn.tab." + key) || "has_child";
@@ -55,7 +65,13 @@ export async function render(el, { app, key }) {
 
   const download = async (newOnly = true) => {
     if (!app.state.logged_in) { toast("먼저 키즈노트에 로그인해 주세요"); return app.go("#/login"); }
-    const r = await safe(post(`/api/child/${encodeURIComponent(key)}/download`, { new_only: newOnly }));
+    const body = { new_only: newOnly };
+    if (newOnly) {
+      const o = await newDialog();
+      if (!o) return;
+      body.separate = app.state.settings.new_folder = o.separate;
+    }
+    const r = await safe(post(`/api/child/${encodeURIComponent(key)}/download`, body));
     if (r) { toast(newOnly ? "새 사진을 받기 시작했어요" : "사진을 받기 시작했어요"); app.jobs = [...app.jobs.filter((j) => j.id !== r.job.id), r.job]; }
   };
 
@@ -79,7 +95,9 @@ export async function render(el, { app, key }) {
         <div class="row">
           <button class="big" id="save">${icon("folder")} 폴더로 저장</button>
           <button class="ghost" id="dl">${icon("download")} 새 사진 받기</button>
+          <button class="ghost icon" id="open-ex" title="저장 위치 열기" aria-label="저장 위치 열기">${icon("folder")}</button>
         </div>
+        ${sum.last_download ? `<p class="small muted" id="last-dl">최근 다운로드 일시: <span class="num">${esc(whenText(sum.last_download))}</span></p>` : ""}
       </div>
       <div class="mosaic" id="mosaic" aria-label="최근 사진"></div>
     </section>
@@ -130,6 +148,7 @@ export async function render(el, { app, key }) {
     }));
     $("#save", el).addEventListener("click", saveDialog);
     $("#dl", el).addEventListener("click", () => download(true));
+    $("#open-ex", el).addEventListener("click", () => safe(post("/api/open", { what: "export", key })));
     $("#idx", el)?.addEventListener("click", async () => {
       const r = await safe(post(`/api/child/${encodeURIComponent(key)}/index`));
       if (r) toast("얼굴을 찾기 시작했어요");
@@ -182,6 +201,23 @@ export async function render(el, { app, key }) {
     $("#acc", el).innerHTML = html`직접 확인한 ${callName(kid)} 사진 ${fmt(a.answered_pos)}장 중 ${fmt(a.right)}장을 정확히 찾았고, 다른 아이를 잘못 고른 건 ${fmt(a.wrong)}장이에요.`;
   };
 
+  const newDialog = () => new Promise((resolve) => {
+    const d = document.createElement("dialog");
+    d.className = "card";
+    d.style.cssText = "border:0;max-width:460px;width:92vw;padding:24px;color:var(--ink);background:var(--card)";
+    d.innerHTML = html`<form method="dialog" class="stack">
+      <h3>새 사진을 받을까요?</h3>
+      <label class="check"><input type="checkbox" id="nw-sep" ${app.state.settings.new_folder ? "checked" : ""}> 새로 받은 사진을 별도 폴더로 저장</label>
+      <p class="small muted">이번에 새로 받은 ${callName(kid)} 사진만 받은 날짜와 시간 이름의 폴더에 모아요.<br>저장 위치: ${app.state.settings.export_dir}\\${kid.name}\\${stampName(new Date())}</p>
+      <div class="row" style="justify-content:flex-end"><button value="no" class="ghost">취소</button><button value="ok">${raw(icon("download"))} 받기</button></div></form>`;
+    document.body.append(d);
+    d.addEventListener("close", () => {
+      resolve(d.returnValue === "ok" ? { separate: $("#nw-sep", d).checked } : null);
+      d.remove();
+    });
+    d.showModal();
+  });
+
   const saveDialog = async () => {
     const d = document.createElement("dialog");
     d.className = "card";
@@ -216,6 +252,13 @@ export async function render(el, { app, key }) {
     const mine = finished.filter((x) => x.child === key && x.state === "done");
     if (mine.length) {
       load();
+      const nf = mine.find((x) => x.kind === "download")?.result?.new_folder;
+      if (nf) {
+        if (nf.dir) {
+          toast(`새 사진을 따로 저장했어요 · 우리 아이 ${fmt(nf.counts["우리 아이"])}장, 확인 필요 ${fmt(nf.counts["확인 필요"])}장`);
+          safe(post("/api/open", { what: "new", key }));
+        } else toast(nf.photos ? `새 사진 ${fmt(nf.photos)}장을 받았는데 ${josa(callName(kid), "이", "가")} 나온 사진은 없어요` : "새로 올라온 사진이 없어요");
+      }
       const ex = mine.find((x) => x.kind === "export");
       if (ex) {
         toast(`저장했어요 · 우리 아이 ${fmt(ex.result.counts?.["우리 아이"])}장`);

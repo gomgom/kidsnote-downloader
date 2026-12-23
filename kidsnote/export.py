@@ -7,6 +7,10 @@
 원본 사진은 건드리지 않습니다. 이 기능이 만든 파일만 목록(.kidsnote-export.json)에
 적어 두고, 다시 저장할 때 분류가 바뀐 파일만 빼거나 더합니다. 사용자가 그 폴더에
 직접 넣은 파일은 지우지 않습니다.
+
+새로 받은 사진만 따로 저장하면(export_new) 받은 날짜·시간 폴더가 생깁니다. 이 폴더는
+그때 모습 그대로 두고, 다시 저장할 때 건드리지 않습니다.
+    <저장 위치>/<아이 이름>/2026-12-23 14-30/우리 아이/…
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ import json
 import os
 import shutil
 import threading
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -36,6 +41,11 @@ def _place(src: Path, dst: Path) -> str:
     except OSError:
         shutil.copy2(src, dst)
         return "copy"
+
+
+def _name(idx, i: int) -> str:
+    tag = "알림장_" if idx.kinds[i] == "reports" else ""
+    return f"{idx.dates[i]}_{tag}{Path(idx.files[i]).name}"
 
 
 def _up_to_date(dst: Path, src: Path) -> bool:
@@ -65,10 +75,7 @@ def export(settings: Settings, cd: ChildData, *, include_reports: bool = True,
         if idx.kinds[i] == "reports" and not include_reports:
             continue
         src = cd.root / rel
-        name = f"{idx.dates[i]}_{src.name}"
-        if idx.kinds[i] == "reports":
-            name = f"{idx.dates[i]}_알림장_{src.name}"
-        want[f"{FOLDERS[label]}/{name}"] = src
+        want[f"{FOLDERS[label]}/{_name(idx, i)}"] = src
 
     removed = 0
     for rel in sorted(old_set - set(want)):
@@ -96,3 +103,27 @@ def export(settings: Settings, cd: ChildData, *, include_reports: bool = True,
     counts = {name: sum(1 for k in done if k.startswith(name + "/")) for name in FOLDERS.values()}
     return {"dir": str(out), "added": added, "removed": removed, "linked": linked, "copied": copied,
             "counts": counts}
+
+
+def export_new(settings: Settings, cd: ChildData, rels: list[str], when: datetime) -> dict:
+    """새로 받은 사진 중 우리 아이·확인 필요 사진만 받은 날짜·시간 폴더에. 담을 게 없으면 폴더를 만들지 않음."""
+    idx = cd.idx
+    pred = cd.classify(settings).pred
+    new = set(rels)
+    out = target_dir(settings, cd) / when.strftime("%Y-%m-%d %H-%M")
+    counts = {name: 0 for name in FOLDERS.values()}
+    photos = 0
+    for i, rel in enumerate(idx.files):
+        if rel not in new:
+            continue
+        photos += 1
+        if pred[i] not in FOLDERS:
+            continue
+        sub = FOLDERS[pred[i]]
+        src, dst = cd.root / rel, out / sub / _name(idx, i)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if not _up_to_date(dst, src):
+            dst.unlink(missing_ok=True)
+            _place(src, dst)
+        counts[sub] += 1
+    return {"dir": str(out) if any(counts.values()) else "", "photos": photos, "counts": counts}

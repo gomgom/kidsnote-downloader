@@ -126,3 +126,69 @@ def open_window(url: str, on_closed: Optional[Callable[[], None]] = None, attach
             return True
     webbrowser.open(url)
     return False
+
+
+# ---------- 폴더 창을 앞으로 (Windows) ----------
+
+def _user32():
+    import ctypes
+    from ctypes import wintypes
+
+    u = ctypes.WinDLL("user32", use_last_error=True)
+    u.GetClassNameW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
+    u.GetWindowTextW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
+    u.IsWindowVisible.argtypes = u.IsIconic.argtypes = u.SetForegroundWindow.argtypes = (wintypes.HWND,)
+    u.ShowWindow.argtypes = (wintypes.HWND, ctypes.c_int)
+    u.SetWindowPos.argtypes = (wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                               ctypes.c_int, wintypes.UINT)
+    return u
+
+
+def explorer_windows() -> dict[int, str]:
+    """열려 있는 탐색기 창 {창 번호: 제목}, 앞에 있는 것부터."""
+    import ctypes
+    from ctypes import wintypes
+
+    u = _user32()
+    out: dict[int, str] = {}
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _):
+        buf = ctypes.create_unicode_buffer(512)
+        u.GetClassNameW(hwnd, buf, 512)
+        if buf.value == "CabinetWClass" and u.IsWindowVisible(hwnd):
+            u.GetWindowTextW(hwnd, buf, 512)
+            out[int(hwnd)] = buf.value
+        return True
+
+    u.EnumWindows(each, 0)
+    return out
+
+
+def pick_window(path: Path, before: dict[int, str], now: dict[int, str]) -> Optional[int]:
+    """방금 연 폴더의 창. 새로 생긴 창이 먼저, 없으면 같은 폴더 이름이 제목인 창(이미 열려 있던 것)."""
+    def same(title: str) -> bool:
+        return any(title == n or title.startswith(n + " - ") for n in (path.name, str(path)))
+
+    named = [h for h, t in now.items() if same(t)]
+    return next((h for h in named if h not in before), None) or next(iter(named), None)
+
+
+def raise_explorer(path: Path, before: dict[int, str], timeout: float = 4.0) -> bool:
+    u = _user32()
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        time.sleep(0.2)
+        now = explorer_windows()
+        hwnd = pick_window(path, before, now)
+        # 이미 있던 창이면 새 창이 뜨는 중일 수 있어 잠깐 더 기다려 봄
+        if hwnd is None or (hwnd in before and time.time() - t0 < 1.0):
+            continue
+        if u.IsIconic(hwnd):
+            u.ShowWindow(hwnd, 9)                       # SW_RESTORE
+        flags = 0x0001 | 0x0002 | 0x0040                # 크기·자리 그대로, 보이게
+        u.SetWindowPos(hwnd, -1, 0, 0, 0, 0, flags)     # 맨 앞으로 올렸다가
+        u.SetWindowPos(hwnd, -2, 0, 0, 0, 0, flags)     # '항상 위'는 바로 풂
+        u.SetForegroundWindow(hwnd)
+        return True
+    return False

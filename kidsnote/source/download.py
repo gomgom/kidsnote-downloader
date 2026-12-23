@@ -61,6 +61,7 @@ class Downloader:
         self.session = session
         self.concurrency = max(1, concurrency)
         self.timeout = timeout
+        self.new_files: list[Path] = []     # 이번에 새로 받은 파일 (멈추거나 끊겨도 그때까지 받은 것)
 
     def download_feed(
         self,
@@ -148,6 +149,7 @@ class Downloader:
                     if chunk:
                         fh.write(chunk)
         os.replace(tmp, dest)
+        self.new_files.append(dest)
         if when is not None:
             stamp(dest, when)
 

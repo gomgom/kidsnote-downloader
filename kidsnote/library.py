@@ -7,15 +7,17 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
 import numpy as np
 
 from .face import labels as L
-from .face.evaluate import accuracy, suggest_thresholds
+from .face.evaluate import accuracy
 from .face.index import FaceIndex, IMAGE_EXTS, index_path, lab_dir, list_images, load_index
 from .face.score import Params, Result, classify, report_ref_faces, score, topk_mean
 from .face.seed import report_seed
@@ -50,6 +52,7 @@ class ChildData:
         self._idx_m = -1.0
         self._cache: dict = {}
         self._ref_cache: Optional[tuple] = None
+        self._born: dict = {}
 
     # ---------- 색인 ----------
 
@@ -75,6 +78,39 @@ class ChildData:
                     elif ext in (".mp4", ".mov", ".m4v"):
                         n["videos"] += 1
         return n
+
+    def last_download(self) -> str:
+        """마지막으로 받은 때 (ISO, 모르면 ""). 0.2.3 까지는 적어 두지 않아 사진 파일이 생긴 때로 대신함."""
+        if self.prof.last_download:
+            return self.prof.last_download
+        if "born" not in self._born:
+            born = 0.0
+            for kind in ("albums", "reports"):
+                for p in (self.root / kind).rglob("*"):
+                    if p.suffix.lower() in IMAGE_EXTS:
+                        st = p.stat()
+                        # 고친 때(mtime)는 촬영일로 맞춰 두므로 만든 때를 봄. 만든 때가 없는 시스템이면 모름
+                        born = max(born, getattr(st, "st_birthtime", st.st_ctime if os.name == "nt" else 0.0))
+            self._born["born"] = datetime.fromtimestamp(born).isoformat(timespec="seconds") if born else ""
+        return self._born["born"]
+
+    # ---------- 새로 받은 사진 (따로 저장할 목록) ----------
+
+    def _new_path(self) -> Path:
+        return lab_dir(self.root) / "new_photos.json"
+
+    def new_photos(self) -> list[str]:
+        """따로 저장하기로 하고 아직 저장하지 못한 새 사진 (받다가 멈춘 경우 다음에 이어서)."""
+        p = self._new_path()
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
+
+    def set_new_photos(self, rels: list[str]) -> None:
+        p = self._new_path()
+        if not rels:
+            p.unlink(missing_ok=True)
+            return
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(sorted(set(rels)), ensure_ascii=False), encoding="utf-8")
 
     def unindexed(self) -> int:
         have = set(self.idx.files)
@@ -138,6 +174,16 @@ class ChildData:
         keep = {j for j, s in zip(photo, sim) if s >= LABEL_REF_MIN}
         return [j for j in lp if j in grid or j in keep]
 
+    def _all_reports(self, pred: np.ndarray) -> np.ndarray:
+        """알림장은 우리 아이 앞으로 온 기록이라 얼굴로 거르지 않고 모두 '우리 아이'로.
+
+        (실측: 알림장 1,309장 중 직접 확인한 37장이 모두 우리 아이였는데, 얼굴만 보면 18장을 놓침.)
+        직접 '없어요'라고 답한 사진은 그 답을 따름. 알림장 속 아이가 우리 아이가 아니라고 답했으면 얼굴로 고름.
+        """
+        if self.prof.report_seed != "no":
+            pred[np.array([k == "reports" for k in self.idx.kinds], dtype=bool)] = "has_child"
+        return pred
+
     def classify(self, settings: Settings, *, honest: bool = False) -> Classified:
         """honest=True: 직접 단 답을 참고로 쓰지 않음 (정확도 재기용)."""
         with self._lock:
@@ -158,7 +204,7 @@ class ChildData:
             ln2 = sorted(set(ln) - set(lp2))
             res = score(idx, base, p, neg_ref_emb=ref_neg, label_pos=lp2, label_neg=ln2)
             nf = idx.n_faces
-            auto = classify(res.photo_score, nf, p.high, p.low)
+            auto = self._all_reports(classify(res.photo_score, nf, p.high, p.low))
             pred = auto.copy()
             answered = np.zeros(len(idx.files), dtype=bool)
             if not honest:
@@ -271,14 +317,11 @@ class ChildData:
         if (truth == 1).sum() < 10 or (truth == 0).sum() < 10:
             return None
         c = self.classify(settings, honest=True)
-        out = accuracy(c.auto, truth)
-        sug = suggest_thresholds(c.res.photo_score, truth)
-        out["suggest"] = sug
-        return out
+        return accuracy(c.auto, truth)
 
     def preview_thresholds(self, settings: Settings, high: float, low: float) -> dict:
         c = self.classify(settings)
-        auto = classify(c.res.photo_score, self.idx.n_faces, high, low)
+        auto = self._all_reports(classify(c.res.photo_score, self.idx.n_faces, high, low))
         pred = np.where(c.answered, c.pred, auto)
         return {k: int((pred == k).sum()) for k in ("has_child", "uncertain", "no_child", "no_face")}
 

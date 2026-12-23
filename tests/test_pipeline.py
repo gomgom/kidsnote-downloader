@@ -162,3 +162,73 @@ def test_old_absolute_child_folder_is_repaired(tmp_path, monkeypatch):
     (data / "settings.json").write_text(json.dumps({"children": [{"key": "1", "name": "자람", "root": str(gone)}]}),
                                         encoding="utf-8")
     assert Settings.load().child("1").path == data / "children" / "1_자람"
+
+
+def test_export_new_puts_only_new_photos_in_dated_folder(demo_kid, tmp_path):
+    from datetime import datetime
+
+    from kidsnote.export import export_new
+
+    base, prof, truth = demo_kid
+    if not (base / "children" / f"{prof.kidsnote_id}_{prof.name}" / ".facelab" / "index.npz").exists():
+        demo.fake_index(lambda *a: None, threading.Event(), prof.kidsnote_id, prof.path)
+    st = Settings(export_dir=str(tmp_path / "out"))
+    prof.report_seed = "yes"
+    cd = Library().get(prof)
+    pred = cd.classify(st).pred
+    mine = [f for f, p in zip(cd.idx.files, pred) if p == "has_child"][:3]
+    other = [f for f, p in zip(cd.idx.files, pred) if p == "no_child"][:2]
+    export(st, cd)
+    main = tmp_path / "out" / prof.name / "우리 아이"
+    n_main = len(list(main.iterdir()))
+    r = export_new(st, cd, mine + other, datetime(2026, 12, 23, 14, 30))
+    d = tmp_path / "out" / prof.name / "2026-12-23 14-30"
+    assert r["dir"] == str(d) and r["photos"] == 5
+    assert len(list((d / "우리 아이").iterdir())) == 3 and not (d / "확인 필요").exists()
+    # 전체 폴더도, 나중에 다시 저장해도 서로 건드리지 않음
+    export(st, cd)
+    assert len(list(main.iterdir())) == n_main and len(list((d / "우리 아이").iterdir())) == 3
+    # 담을 사진이 없으면 폴더를 만들지 않음
+    r = export_new(st, cd, other, datetime(2026, 12, 24, 9, 0))
+    assert r["dir"] == "" and r["photos"] == 2
+    assert not (tmp_path / "out" / prof.name / "2026-12-24 09-00").exists()
+
+
+def test_new_photo_list_waits_for_next_time(tmp_path):
+    from kidsnote.library import ChildData
+
+    cd = ChildData(ChildProfile(key="1", name="자람", root=str(tmp_path)))
+    assert cd.new_photos() == [] and cd.last_download() == ""
+    cd.set_new_photos(["albums/b.jpg", "albums/a.jpg", "albums/b.jpg"])
+    assert cd.new_photos() == ["albums/a.jpg", "albums/b.jpg"]
+    cd.set_new_photos([])
+    assert cd.new_photos() == []
+
+
+def test_pick_window_prefers_new_then_same_folder():
+    from pathlib import Path
+
+    from kidsnote.web.window import pick_window
+
+    p = Path("C:/x/data")
+    before = {1: "database - 파일 탐색기", 2: "data - 파일 탐색기"}
+    assert pick_window(p, before, before) == 2
+    assert pick_window(p, before, {**before, 3: "data - 파일 탐색기"}) == 3
+    assert pick_window(p, {}, {1: "database - 파일 탐색기"}) is None
+
+
+def test_reports_are_all_ours_unless_answered_no(demo_kid):
+    base, prof, truth = demo_kid
+    demo.fake_index(lambda *a: None, threading.Event(), prof.kidsnote_id, prof.path)
+    st = Settings()
+    prof.report_seed = "yes"
+    cd = Library().get(prof)
+    rep = [i for i, k in enumerate(cd.idx.kinds) if k == "reports"]
+    cd.answer_photo(rep[0], "none")
+    c = cd.classify(st)
+    assert c.pred[rep[0]] == "no_child" and all(c.pred[i] == "has_child" for i in rep[1:])
+    assert cd.preview_thresholds(st, 0.5, 0.5)["has_child"] >= len(rep) - 1     # 기준을 옮겨도 그대로
+    cd.answer_photo(rep[0], "clear")
+    # 알림장 속 아이가 우리 아이가 아니라고 했으면 얼굴로 고름
+    prof.report_seed = "no"
+    assert not cd.classify(st).info["ready"] and "has_child" not in set(cd.classify(st).pred)
