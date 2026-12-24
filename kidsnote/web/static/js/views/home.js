@@ -93,9 +93,11 @@ export async function render(el, { app, key }) {
             <strong>${fmt(c[k])}</strong><span><i class="dot" style="background:var(--${tone})"></i>${label}</span></button>`).join("")}
         </div>
         <div class="row">
-          <button class="big" id="save">${icon("folder")} 폴더로 저장</button>
-          <button class="ghost" id="dl">${icon("download")} 새 사진 받기</button>
-          <button class="ghost icon" id="open-ex" title="저장 위치 열기" aria-label="저장 위치 열기">${icon("folder")}</button>
+          <button class="big" id="dl">${icon("download")} 새 사진 받기</button>
+          <div class="row" style="gap:8px;flex-wrap:nowrap">
+            <button class="soft big" id="save">${icon("folderIn")} 폴더로 저장</button>
+            <button class="ghost big icon" id="open-ex" title="저장 위치 열기" aria-label="저장 위치 열기">${icon("folderOpen", 22)}</button>
+          </div>
         </div>
         ${sum.last_download ? `<p class="small muted" id="last-dl">최근 다운로드 일시: <span class="num">${esc(whenText(sum.last_download))}</span></p>` : ""}
       </div>

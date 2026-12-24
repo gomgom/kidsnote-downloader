@@ -1,6 +1,6 @@
 [project]
 name = "kidsnote-downloader"
-version = "0.2.4"
+version = "0.2.5"
 description = "키즈노트 알림장·앨범을 내려받고, 우리 아이가 나온 사진만 골라 주는 비공식 도구"
 readme = "README.md"
 license = { text = "MIT" }

@@ -22,7 +22,7 @@ export async function render(el, { app }) {
           <div class="row" style="gap:4px">
             <button class="quiet" data-act="rename" data-key="${k.key}">이름 바꾸기</button>
             <button class="quiet" data-act="open" data-key="${k.key}">${raw(icon("folder", 18))} 폴더 열기</button>
-            <button class="quiet" data-act="forget" data-key="${k.key}">사진 분류 기준 초기화</button>
+            <button class="quiet" data-act="forget" data-key="${k.key}">개인화된 사진 분류 기준 초기화</button>
             <button class="quiet" data-act="remove" data-key="${k.key}">아이 삭제</button>
           </div></div>`).join("") || `<p class="muted">등록된 아이가 아직 없어요.</p>`}
       </div>
@@ -44,7 +44,7 @@ export async function render(el, { app }) {
         <label class="field">'폴더로 저장'을 누르면 여기에 아이 이름 폴더를 만들어요
           <input type="text" id="exdir" value="${esc(st.export_dir)}" spellcheck="false"></label>
         <div class="row"><button class="soft" id="save-ex">저장 위치 바꾸기</button>
-          <button class="ghost" id="open-ex">${icon("folder")} 저장 위치 열기</button></div>
+          <button class="ghost" id="open-ex">${icon("folderOpen")} 저장 위치 열기</button></div>
       </div>
 
       <div class="card stack">
@@ -91,7 +91,7 @@ export async function render(el, { app }) {
       if (r) { app.state = r; render(el, { app }); }
     }
     if (b.dataset.act === "forget") {
-      if (!(await confirmBox(`${callName(k)} 사진 분류 기준을 초기화할까요?`, "직접 확인한 답을 모두 지우고 얼굴을 새로 찾아요. 엉뚱한 사진이 많이 골라졌을 때만 쓰세요. 받은 사진은 그대로 있지만, 지운 답은 되돌릴 수 없어요.", "답 지우고 초기화", true))) return;
+      if (!(await confirmBox(`${callName(k)}에게 맞춰진 사진 분류 기준을 초기화할까요?`, "직접 확인한 답을 모두 지우고 얼굴을 새로 찾아요. 엉뚱한 사진이 많이 골라졌을 때만 쓰세요. 받은 사진은 그대로 있지만, 지운 답은 되돌릴 수 없어요.", "답 지우고 초기화", true))) return;
       const r = await safe(post(`/api/child/${encodeURIComponent(k.key)}/forget`));
       if (!r) return;
       app.state = r;

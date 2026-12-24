@@ -134,14 +134,17 @@ function drawDock() {
 }
 const stopping = new Set();   // '멈추기'를 누른 작업 (실제로 멈출 때까지 표시)
 
-let lastStates = new Map();
+let lastStates = null;   // 처음 받은 목록은 지난 일이라 알리지 않음
 listen(async (jobs) => {
   app.jobs = jobs;
   drawDock();
   let finished = [];
+  const first = !lastStates;
+  lastStates ??= new Map();
   for (const j of jobs) {
+    // 폴더 저장처럼 순식간에 끝나는 일은 '하는 중'을 거치지 않고 바로 '끝남'으로 올 수 있음
     const prev = lastStates.get(j.id);
-    if (prev && prev !== j.state && ["done", "failed", "cancelled"].includes(j.state)) finished.push(j);
+    if (!first && prev !== j.state && ["done", "failed", "cancelled"].includes(j.state)) finished.push(j);
     lastStates.set(j.id, j.state);
   }
   if (finished.length) {
